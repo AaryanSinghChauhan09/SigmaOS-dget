@@ -1,0 +1,22 @@
+[component]
+name = "SigmaOS-dget"
+kind = "library"
+version = "0.1.0"
+format = "rust"
+id = "dget"
+license = "GPL-3.0-or-later"
+description = "dget-compatible Debian source fetcher model: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, pool first-letter candidates, ordered download URLs"
+
+[component.metadata]
+category = "packaging"
+branch = "main"
+docs = "README.md"
+
+[contract]
+provides = ["dget", "sigmaos-dget"]
+depends_on = []
+
+[maturity]
+status = "stable"
+test_evidence = "cargo test: 8 unit tests green; clippy -D warnings clean; fmt clean"
+next_milestone = "Sources-index lookup for pkg/pkg=version resolution; actual HTTP download; .dsc signature (.asc) fetch"

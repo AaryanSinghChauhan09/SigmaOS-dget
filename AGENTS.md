@@ -1,0 +1,27 @@
+# AGENTS.md — SigmaOS-dget
+
+## Build & Test
+
+```sh
+cargo build
+cargo test
+cargo clippy -- -D warnings
+cargo fmt --check
+```
+
+## Rules
+
+- No unsafe code (`#![forbid(unsafe_code)]`).
+- No hardcoded secrets — env vars or secret manager only.
+- GPL-3.0-or-later. SigmaOS identity only; no upstream project references.
+- Single `main` branch; tests follow AAA pattern.
+- Component manifest: `COMPONENT.toml`. Interconnect: `tools-sigmaos.sh`.
+- NO DEMO & NO STUB — real working code only.
+
+## Component notes
+
+- `parse_spec` classifies URL / .dsc / .changes / pkg=version / pkg.
+- `parse_files` reads only the `Files:` deb822 field — `Checksums-*`
+  fields would double-count.
+- `download_urls` sorts `.dsc`/`.changes` last like upstream dget.
+- Pool prefix rules match Debian archive layout.
