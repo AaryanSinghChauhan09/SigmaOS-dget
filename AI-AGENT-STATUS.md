@@ -11,7 +11,7 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Implementation:** Rust crate — 2 source file(s), ~440 LOC
 - **Language:** rust · **Maturity:** stable
 - **Tests:** no `tests/` dir · **CI workflows:** 1
-- **Last commit:** chore: regenerate agent status (2026-12-09)
+- **Last commit:** Initial component: SigmaOS-dget (2026-12-09)
 - **Working tree:** clean
 
 ## Connection status
@@ -25,10 +25,8 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 
 ## AI agent rules for future development
 
-Inspired by: dget (devscripts)
-- Study the named open-source counterpart(s) for interface,
-  edge-case, and packaging conventions; adopt what fits SigmaOS
-  identity and record deliberate divergences in the wiki.
+SigmaOS engineering baseline: SigmaOS engineering conventions.
+
 Fleet-wide rules (apply to every change in this repo):
 
 - SigmaOS-native code and docs only — no upstream project references;
