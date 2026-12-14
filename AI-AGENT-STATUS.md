@@ -10,9 +10,9 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Description:** dget-compatible Debian source fetcher model: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, pool first-letter candidates, ordered download URLs
 - **Implementation:** Rust crate — 2 source file(s), ~440 LOC
 - **Language:** rust · **Maturity:** stable
-- **Tests:** no `tests/` dir · **CI workflows:** 1
-- **Last commit:** Initial component: SigmaOS-dget (2026-12-09)
-- **Working tree:** 2 uncommitted change(s)
+- **Tests:** no `tests/` dir · **CI workflows:** 2
+- **Last commit:** docs: add current working and connection status (2026-12-12)
+- **Working tree:** clean
 
 ## Connection status
 
