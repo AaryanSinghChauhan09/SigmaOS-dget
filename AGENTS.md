@@ -25,3 +25,7 @@ cargo fmt --check
   fields would double-count.
 - `download_urls` sorts `.dsc`/`.changes` last like upstream dget.
 - Pool prefix rules match Debian archive layout.
+
+## Repository Skill
+
+- Read `.agents/skills/sigmaos-dget-maintenance/SKILL.md` before changing code, tests, manifests, or documentation.
