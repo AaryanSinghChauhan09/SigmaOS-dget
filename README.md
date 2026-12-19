@@ -39,6 +39,18 @@ are checked with `gpg --verify`. Passing `--keyring=FILE` (or
 `SIGMAOS_GPG_KEYRING`) switches signature checks to `gpgv` against that
 pinned keyring, so only keys you trust can validate `.asc` files.
 
+## Packaging
+
+`scripts/build-deb.sh` builds the binary with cargo and packs it as
+`sigmaos-dget_<ver>_<arch>.deb` via `dpkg-deb` for the SigmaOS Debian
+overlay (`SigmaOS-pkgs-deb`, suite `trixie-sigmaos`). The binary
+installs as `/usr/bin/sigmaos-dget` — deliberately **not**
+`/usr/bin/dget` — so the package cannot collide with the devscripts
+`dget` in the Debian archive. `tests/build-deb.sh` verifies the
+package. Flags: `--debug`, `--output=DIR`, `--version=VER`
+(default `0.1.0-1` from `Cargo.toml`, override via
+`SIGMAOS_DGET_DEB_VERSION`).
+
 ## Library
 
 `parse_spec`, `parse_files`, `download_urls`, `package_dsc_candidates`,
