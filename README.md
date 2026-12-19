@@ -13,7 +13,7 @@ Debian `Sources` index (plain or `.gz`/`.xz`/`.bz2`/`.lzma`), choosing
 the newest Debian-policy version for bare `pkg` and emitting pool URLs
 from each stanza's `Directory` + `Files:`. Without `--sources`,
 `pkg`/`pkg=version` specs still emit first-letter pool candidates
-(`1`/`2`/`3/x`/`x`) across `main`/`contrib`/`non-free`.
+(`1`/`2`/`3/x`/`x`) across `main`/`contrib`/`non-free`/`non-free-firmware`.
 
 ## Usage
 
