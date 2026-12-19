@@ -1,6 +1,6 @@
 ---
 name: sigmaos-dget-maintenance
-description: Maintain SigmaOS-dget (packaging): dget-compatible Debian source fetcher model: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, pool first-letter candidates, ordered download URLs
+description: "Maintain SigmaOS-dget (packaging): dget-compatible Debian source fetcher model: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, pool first-letter candidates, ordered download URLs"
 ---
 
 # SigmaOS-dget Maintenance & Parity Skill
