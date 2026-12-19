@@ -1,6 +1,6 @@
 ---
 name: sigmaos-dget-maintenance
-description: "Maintain SigmaOS-dget (packaging): dget-compatible Debian source fetcher: spec parsing (.dsc/.changes/URL/pkg=version), Files: extraction, Sources-index resolution, ordered URLs, -d/--download via curl/wget, Files: MD5/size verification, .asc signature verification via gpg"
+description: "Maintain SigmaOS-dget (packaging): dget-compatible Debian source fetcher: spec parsing (.dsc/.changes/URL/pkg=version), Files: extraction, Sources-index resolution, ordered URLs, -d/--download via curl/wget, Checksums-*/Files: verification, .asc signature verification via gpg"
 ---
 
 # SigmaOS-dget Maintenance & Parity Skill
@@ -14,8 +14,8 @@ Use this skill whenever modifying `SigmaOS-dget` code, manifests, tests, or docu
 - **Rust Safety Guard (`#![forbid(unsafe_code)]`):** Yes
 - **Provides:** `dget`, `sigmaos-dget`
 - **Depends On:** None declared
-- **Test Evidence:** cargo test: 16 unit + 3 CLI integration tests green (incl. real file:// download, Files: MD5/size verification, gpg .asc verification); clippy -D warnings clean; fmt clean
-- **Next Milestone:** key pinning/strong trust for signatures (gpgv keyring); Checksums-* field support
+- **Test Evidence:** cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg .asc verification); clippy -D warnings clean; fmt clean
+- **Next Milestone:** key pinning/strong trust for signatures (gpgv keyring)
 
 ## 2. Source of Truth
 

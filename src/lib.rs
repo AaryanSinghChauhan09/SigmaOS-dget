@@ -148,14 +148,9 @@ fn parse_files_value(section: &str, value: &str) -> Result<Vec<DscFile>, DgetErr
     Ok(out)
 }
 
-/// Parse `.dsc` or `.changes` content into file entries.
-///
-/// `.dsc`: single `Files:` field, rows `<md5> <size> <name>`.
-/// `.changes`: multiple `<pkg>_*.changes`-style fields — each stanza field
-/// named after a binary package contains the same row format. We treat
-/// every multiline `checksum size name` block as a file list.
-pub fn parse_files(text: &str) -> Result<Vec<DscFile>, DgetError> {
-    // Split into deb822-ish fields: `Key:` lines + indented continuations.
+/// Split deb822-ish content into `(key, value)` fields with indented
+/// continuation lines folded into the value.
+fn deb822_fields(text: &str) -> Vec<(String, String)> {
     let mut fields: Vec<(String, String)> = Vec::new();
     for raw in text.lines() {
         let line = raw.trim_end();
@@ -178,20 +173,127 @@ pub fn parse_files(text: &str) -> Result<Vec<DscFile>, DgetError> {
             fields.push((k.trim().to_string(), v.trim().to_string()));
         }
     }
+    fields
+}
 
+/// Parse `.dsc` or `.changes` content into file entries.
+///
+/// `.dsc`: single `Files:` field, rows `<md5> <size> <name>`.
+/// `.changes`: multiple `<pkg>_*.changes`-style fields — each stanza field
+/// named after a binary package contains the same row format. We treat
+/// every multiline `checksum size name` block as a file list.
+pub fn parse_files(text: &str) -> Result<Vec<DscFile>, DgetError> {
     let mut out = Vec::new();
-    for (key, value) in &fields {
+    for (key, value) in deb822_fields(text) {
         // Only the `Files:` field lists archive members in both .dsc and
         // .changes (Checksums-* fields would double-count).
         if !key.eq_ignore_ascii_case("files") {
             continue;
         }
-        out.extend(parse_files_value(key, value)?);
+        out.extend(parse_files_value(&key, &value)?);
     }
     if out.is_empty() {
         return Err(DgetError::NoFilesField);
     }
     Ok(out)
+}
+
+/// Checksum algorithm named by a `Checksums-*` field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SumAlgo {
+    /// MD5 (legacy `Files:` checksum).
+    Md5,
+    /// SHA-1.
+    Sha1,
+    /// SHA-256.
+    Sha256,
+    /// SHA-512.
+    Sha512,
+}
+
+impl SumAlgo {
+    fn tool(self) -> &'static str {
+        match self {
+            Self::Md5 => "md5sum",
+            Self::Sha1 => "sha1sum",
+            Self::Sha256 => "sha256sum",
+            Self::Sha512 => "sha512sum",
+        }
+    }
+
+    fn parse(suffix: &str) -> Option<Self> {
+        match suffix.to_ascii_lowercase().as_str() {
+            "md5" => Some(Self::Md5),
+            "sha1" => Some(Self::Sha1),
+            "sha256" => Some(Self::Sha256),
+            "sha512" => Some(Self::Sha512),
+            _ => None,
+        }
+    }
+}
+
+/// A file entry from a `Checksums-*` field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SumFile {
+    /// Checksum algorithm for this row.
+    pub algo: SumAlgo,
+    /// Hex digest.
+    pub checksum: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Filename.
+    pub filename: String,
+}
+
+/// Parse `Checksums-MD5:`/`Checksums-SHA1:`/`Checksums-SHA256:`/
+/// `Checksums-SHA512:` fields into per-file entries.
+///
+/// When several algorithms cover the same file, only the strongest
+/// (SHA-512 > SHA-256 > SHA-1 > MD5) is kept. Unknown `Checksums-*`
+/// algorithms are ignored so newer fields don't break parsing.
+pub fn parse_checksum_fields(text: &str) -> Result<Vec<SumFile>, DgetError> {
+    let mut best: std::collections::BTreeMap<String, (u8, SumFile)> =
+        std::collections::BTreeMap::new();
+    for (key, value) in deb822_fields(text) {
+        let lower = key.to_ascii_lowercase();
+        let Some(suffix) = lower.strip_prefix("checksums-") else {
+            continue;
+        };
+        let Some(algo) = SumAlgo::parse(suffix) else {
+            continue;
+        };
+        for row in value.lines() {
+            let mut it = row.split_whitespace();
+            let (Some(sum), Some(sz), Some(name)) = (it.next(), it.next(), it.next()) else {
+                return Err(DgetError::BadFilesRow(row.to_string()));
+            };
+            if sum.len() < 32 || !sz.chars().all(|c| c.is_ascii_digit()) {
+                return Err(DgetError::BadFilesRow(row.to_string()));
+            }
+            let size = sz
+                .parse::<u64>()
+                .map_err(|_| DgetError::BadFilesRow(row.to_string()))?;
+            let rank = match algo {
+                SumAlgo::Md5 => 0,
+                SumAlgo::Sha1 => 1,
+                SumAlgo::Sha256 => 2,
+                SumAlgo::Sha512 => 3,
+            };
+            let entry = SumFile {
+                algo,
+                checksum: sum.to_string(),
+                size,
+                filename: name.to_string(),
+            };
+            match best.get(&entry.filename) {
+                Some((r, _)) if *r >= rank => {}
+                _ => {
+                    best.insert(entry.filename.clone(), (rank, entry));
+                }
+            }
+        }
+    }
+    Ok(best.into_values().map(|(_, f)| f).collect())
 }
 
 /// Build the download URL list for a `.dsc`'s file entries.
@@ -214,31 +316,31 @@ pub fn download_urls(base: &str, files: &[DscFile]) -> Vec<String> {
     urls
 }
 
-/// Verify a downloaded file against its `Files:` row (size + MD5).
-///
-/// Debian `Files:` checksums are MD5; stronger `Checksums-*` fields are
-/// not parsed by this component. Uses the system `md5sum` so no crypto
-/// dependency is required.
-pub fn verify_download(file: &DscFile, dir: &Path) -> Result<(), DgetError> {
-    let path = dir.join(&file.filename);
+fn verify_member(
+    filename: &str,
+    size: u64,
+    algo: SumAlgo,
+    checksum: &str,
+    dir: &Path,
+) -> Result<(), DgetError> {
+    let path = dir.join(filename);
     let meta = fs::metadata(&path)
         .map_err(|e| DgetError::Io(format!("cannot stat {}: {e}", path.display())))?;
-    if meta.len() != file.size {
+    if meta.len() != size {
         return Err(DgetError::VerifyFailed(format!(
-            "{}: size mismatch: expected {}, got {}",
-            file.filename,
-            file.size,
+            "{filename}: size mismatch: expected {size}, got {}",
             meta.len()
         )));
     }
-    let output = Command::new("md5sum")
+    let output = Command::new(algo.tool())
         .arg("--")
         .arg(&path)
         .output()
-        .map_err(|e| DgetError::Io(format!("cannot run md5sum: {e}")))?;
+        .map_err(|e| DgetError::Io(format!("cannot run {}: {e}", algo.tool())))?;
     if !output.status.success() {
         return Err(DgetError::Io(format!(
-            "md5sum failed for {}: {}",
+            "{} failed for {}: {}",
+            algo.tool(),
             path.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         )));
@@ -248,13 +350,27 @@ pub fn verify_download(file: &DscFile, dir: &Path) -> Result<(), DgetError> {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    if actual != file.checksum.to_ascii_lowercase() {
+    if actual != checksum.to_ascii_lowercase() {
         return Err(DgetError::VerifyFailed(format!(
-            "{}: md5 mismatch: expected {}, got {}",
-            file.filename, file.checksum, actual
+            "{filename}: {} mismatch: expected {checksum}, got {actual}",
+            algo.tool()
         )));
     }
     Ok(())
+}
+
+/// Verify a downloaded file against its `Files:` row (size + MD5).
+///
+/// Debian `Files:` checksums are MD5; stronger `Checksums-*` fields are
+/// handled by [`verify_sumfile`]. Uses the system `md5sum` so no crypto
+/// dependency is required.
+pub fn verify_download(file: &DscFile, dir: &Path) -> Result<(), DgetError> {
+    verify_member(&file.filename, file.size, SumAlgo::Md5, &file.checksum, dir)
+}
+
+/// Verify a downloaded file against a `Checksums-*` row (size + digest).
+pub fn verify_sumfile(file: &SumFile, dir: &Path) -> Result<(), DgetError> {
+    verify_member(&file.filename, file.size, file.algo, &file.checksum, dir)
 }
 
 /// Verify a detached ASCII-armored signature (`.asc`) over `data`.
@@ -755,6 +871,55 @@ Checksums-Sha256:
         };
         assert!(matches!(
             verify_download(&bad_size, &dir),
+            Err(DgetError::VerifyFailed(_))
+        ));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_checksum_fields_prefers_strongest() {
+        let text = "\
+Format: 3.0 (quilt)
+Checksums-MD5:
+ d41d8cd98f00b204e9800998ecf8427e 17 foo_1.0-1.dsc
+Checksums-SHA1:
+ ffb660af9b33b3238b057015d47970f00f708fd9 17 foo_1.0-1.dsc
+Checksums-SHA256:
+ 3b427be271360b1073a6f38482b7628c5c5c445c5e4248e68f9b73dfdb5b8f19 17 foo_1.0-1.dsc
+Checksums-BLAKE2:
+ 00000000000000000000000000000000 17 foo_1.0-1.dsc
+";
+        let sums = parse_checksum_fields(text).unwrap();
+        assert_eq!(sums.len(), 1);
+        assert_eq!(sums[0].algo, SumAlgo::Sha256);
+        assert_eq!(sums[0].filename, "foo_1.0-1.dsc");
+        assert_eq!(sums[0].size, 17);
+    }
+
+    #[test]
+    fn verify_sumfile_checks_sha256() {
+        if Command::new("sha256sum").arg("--version").output().is_err() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("sigmaos-dget-sha-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("payload.tar.gz"), b"dget-download-ok\n").unwrap();
+
+        let good = SumFile {
+            algo: SumAlgo::Sha256,
+            checksum: "3b427be271360b1073a6f38482b7628c5c5c445c5e4248e68f9b73dfdb5b8f19".into(),
+            size: 17,
+            filename: "payload.tar.gz".into(),
+        };
+        assert!(verify_sumfile(&good, &dir).is_ok());
+
+        let bad = SumFile {
+            checksum: "0".repeat(64),
+            ..good.clone()
+        };
+        assert!(matches!(
+            verify_sumfile(&bad, &dir),
             Err(DgetError::VerifyFailed(_))
         ));
 
