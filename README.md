@@ -8,7 +8,7 @@ Language: Rust
 Parses dget specs — URLs, `.dsc`/`.changes` files, `pkg=version`, bare
 `pkg` — extracts the `Files:` member list from `.dsc`/`.changes`
 deb822 content, and produces the ordered download URL list (descriptor
-last). With `--sources=FILE`, `pkg`/`pkg=version` resolve through a
+last, followed by detached `.asc` signatures). With `--sources=FILE`, `pkg`/`pkg=version` resolve through a
 Debian `Sources` index (plain or `.gz`/`.xz`/`.bz2`/`.lzma`), choosing
 the newest Debian-policy version for bare `pkg` and emitting pool URLs
 from each stanza's `Directory` + `Files:`. Without `--sources`,

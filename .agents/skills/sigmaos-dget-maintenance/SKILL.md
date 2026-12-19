@@ -15,7 +15,7 @@ Use this skill whenever modifying `SigmaOS-dget` code, manifests, tests, or docu
 - **Provides:** `dget`, `sigmaos-dget`
 - **Depends On:** None declared
 - **Test Evidence:** cargo test: 14 unit + 2 CLI integration tests green; clippy -D warnings clean; fmt clean
-- **Next Milestone:** actual HTTP download; .dsc signature (.asc) fetch
+- **Next Milestone:** actual HTTP download; detached-signature verification
 
 ## 2. Source of Truth
 

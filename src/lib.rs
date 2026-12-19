@@ -199,9 +199,15 @@ pub fn parse_files(text: &str) -> Result<Vec<DscFile>, DgetError> {
 pub fn download_urls(base: &str, files: &[DscFile]) -> Vec<String> {
     let base = base.trim_end_matches('/');
     let mut names: Vec<&str> = files.iter().map(|f| f.filename.as_str()).collect();
-    // .dsc/.changes last.
+    // .dsc/.changes last, followed by their detached signatures.
     names.sort_by_key(|n| n.ends_with(".dsc") || n.ends_with(".changes"));
-    names.iter().map(|n| format!("{base}/{n}")).collect()
+    let mut urls: Vec<String> = names.iter().map(|n| format!("{base}/{n}")).collect();
+    for name in &names {
+        if name.ends_with(".dsc") || name.ends_with(".changes") {
+            urls.push(format!("{base}/{name}.asc"));
+        }
+    }
+    urls
 }
 
 /// Derive candidate `.dsc` URLs for `pkg=version` or `pkg` specs.
@@ -459,10 +465,16 @@ pub fn source_urls(base: &str, entry: &SourceEntry) -> Vec<String> {
         names.push(dsc);
     }
     names.sort_by_key(|name| name.ends_with(".dsc") || name.ends_with(".changes"));
-    names
-        .into_iter()
+    let mut urls: Vec<String> = names
+        .iter()
         .map(|name| format!("{base}/{directory}/{name}"))
-        .collect()
+        .collect();
+    for name in &names {
+        if name.ends_with(".dsc") || name.ends_with(".changes") {
+            urls.push(format!("{base}/{directory}/{name}.asc"));
+        }
+    }
+    urls
 }
 
 /// Read a `Sources` index, decompressing common archive extensions.
@@ -567,10 +579,11 @@ Checksums-Sha256:
     fn download_urls_dsc_last() {
         let files = parse_files(DSC).unwrap();
         let urls = download_urls("http://x/pool/main/f/foo", &files);
-        assert_eq!(urls.len(), 3);
+        assert_eq!(urls.len(), 4);
         assert!(urls[0].ends_with("foo_1.2.orig.tar.gz"));
         assert!(urls[1].ends_with("foo_1.2-1.debian.tar.xz"));
-        assert!(urls[2].ends_with("foo_1.2-1.dsc")); // .dsc last
+        assert!(urls[2].ends_with("foo_1.2-1.dsc"));
+        assert!(urls[3].ends_with("foo_1.2-1.dsc.asc"));
     }
 
     #[test]
@@ -624,7 +637,7 @@ Checksums-Sha256:
     fn fetch_list_end_to_end() {
         let spec = parse_spec("foo_1.2-1.dsc").unwrap();
         let urls = fetch_list(&spec, Some(DSC), "http://deb/pool/main/f/foo").unwrap();
-        assert_eq!(urls.len(), 3);
+        assert_eq!(urls.len(), 4);
         assert!(urls.iter().all(|u| u.starts_with("http://deb/pool")));
         // Url spec passes through
         let u = parse_spec("http://x/y.deb").unwrap();
@@ -709,12 +722,13 @@ Files:
     fn source_urls_use_directory_and_dsc_last() {
         let entries = parse_sources_index(SOURCES_INDEX).unwrap();
         let urls = source_urls("https://deb.debian.org/debian", &entries[1]);
-        assert_eq!(urls.len(), 2);
+        assert_eq!(urls.len(), 3);
         assert!(urls[0].contains("/pool/main/f/foo/foo_1.2.orig.tar.gz"));
         assert!(urls[1].contains("/pool/main/f/foo/foo_1.2-1.dsc"));
+        assert!(urls[2].contains("/pool/main/f/foo/foo_1.2-1.dsc.asc"));
         assert_eq!(
             urls.last().unwrap().rsplit('/').next().unwrap(),
-            "foo_1.2-1.dsc"
+            "foo_1.2-1.dsc.asc"
         );
     }
 

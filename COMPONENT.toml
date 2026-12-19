@@ -19,4 +19,4 @@ depends_on = []
 [maturity]
 status = "stable"
 test_evidence = "cargo test: 14 unit + 2 CLI integration tests green; clippy -D warnings clean; fmt clean"
-next_milestone = "actual HTTP download; .dsc signature (.asc) fetch"
+next_milestone = "actual HTTP download; detached-signature verification"
