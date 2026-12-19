@@ -14,7 +14,7 @@ Use this skill whenever modifying `SigmaOS-dget` code, manifests, tests, or docu
 - **Rust Safety Guard (`#![forbid(unsafe_code)]`):** Yes
 - **Provides:** `dget`, `sigmaos-dget`
 - **Depends On:** None declared
-- **Test Evidence:** cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring verification); clippy -D warnings clean; fmt clean
+- **Test Evidence:** cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring verification); `tests/build-deb.sh` green — dpkg-deb pack installs as `/usr/bin/sigmaos-dget` (never `/usr/bin/dget`, devscripts collision); clippy -D warnings clean; fmt clean
 - **Next Milestone:** debian-archive-keyring default keyring; remaining devscripts option parity
 
 ## 2. Source of Truth
