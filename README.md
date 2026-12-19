@@ -24,6 +24,7 @@ dget foo=1.2-1                    # pool candidates
 dget --sources=Sources.gz foo     # resolve newest foo via Sources index
 dget --sources=Sources.xz foo=1.2-1
 dget -d foo_1.2-1.dsc             # download Files: members into cwd
+dget -d --keyring=debian.gpg foo_1.2-1.dsc   # gpgv pinned-keyring checks
 ```
 
 `-d`/`--download` fetches every resolved URL into the current directory
@@ -34,7 +35,9 @@ Relative pool candidates are resolved against `--base` (default
 `Checksums-SHA512`/`SHA256`/`SHA1`/`MD5` fields are preferred (strongest
 algorithm per file wins) with `Files:` MD5 as fallback, and any
 downloaded `.asc` detached signatures over `.dsc`/`.changes` members
-are checked with `gpg --verify`.
+are checked with `gpg --verify`. Passing `--keyring=FILE` (or
+`SIGMAOS_GPG_KEYRING`) switches signature checks to `gpgv` against that
+pinned keyring, so only keys you trust can validate `.asc` files.
 
 ## Library
 
@@ -42,8 +45,8 @@ are checked with `gpg --verify`.
 `parse_sources_index`, `resolve_sources`, `source_urls`,
 `compare_debian_versions`, `read_sources_index`, `fetch_list`,
 `verify_download`, `verify_sumfile`, `verify_signature`,
-`parse_checksum_fields`, `Spec`, `DscFile`, `SumFile`, `SumAlgo`,
-`SourceEntry`.
+`verify_signature_trusted`, `parse_checksum_fields`, `Spec`, `DscFile`,
+`SumFile`, `SumAlgo`, `SourceEntry`.
 
 ## See Also
 

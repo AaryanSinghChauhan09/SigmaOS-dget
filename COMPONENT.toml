@@ -18,5 +18,5 @@ depends_on = []
 
 [maturity]
 status = "stable"
-test_evidence = "cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg .asc signature verification); clippy -D warnings clean; fmt clean"
-next_milestone = "key pinning/strong trust for signatures (gpgv keyring)"
+test_evidence = "cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring signature verification); clippy -D warnings clean; fmt clean"
+next_milestone = "debian-archive-keyring default keyring; remaining devscripts option parity"
