@@ -396,6 +396,39 @@ pub fn verify_signature(asc_path: &Path, data_path: &Path) -> Result<(), DgetErr
     }
 }
 
+/// Verify a detached `.asc` signature against a pinned keyring using
+/// `gpgv` — strong trust: the signing key must be present in `keyring`.
+///
+/// `keyring` is a binary or ASCII-armored OpenPGP keyring (e.g. produced
+/// by `gpg --export`). Signature file must be passed before the data.
+pub fn verify_signature_trusted(
+    asc_path: &Path,
+    data_path: &Path,
+    keyring: &Path,
+) -> Result<(), DgetError> {
+    let output = Command::new("gpgv")
+        .arg("--keyring")
+        .arg(keyring)
+        .arg(asc_path)
+        .arg(data_path)
+        .output()
+        .map_err(|e| DgetError::Io(format!("cannot run gpgv: {e}")))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let detail = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        Err(DgetError::VerifyFailed(format!(
+            "untrusted/bad signature for {}: {}",
+            data_path.display(),
+            detail.trim()
+        )))
+    }
+}
+
 /// Derive candidate `.dsc` URLs for `pkg=version` or `pkg` specs.
 ///
 /// Debian pool layout: `pool/<component>/<prefix>/<source>/<file>` where
@@ -993,8 +1026,39 @@ Checksums-BLAKE2:
         );
 
         assert!(verify_signature(&asc, &data).is_ok());
+
+        // Strong trust: export the public key into a pinned keyring and
+        // verify through gpgv; an unrelated keyring must fail.
+        let keys = Command::new("gpg")
+            .args(["--batch", "--with-colons", "-k", uid])
+            .output()
+            .unwrap();
+        let fpr = String::from_utf8_lossy(&keys.stdout)
+            .lines()
+            .find(|l| l.starts_with("fpr"))
+            .and_then(|l| l.split(':').nth(9))
+            .unwrap()
+            .to_string();
+        let keyring = work.join("keyring.gpg");
+        let export = Command::new("gpg")
+            .args(["--batch", "--export", &fpr])
+            .output()
+            .unwrap();
+        assert!(
+            export.status.success(),
+            "export: {}",
+            String::from_utf8_lossy(&export.stderr)
+        );
+        fs::write(&keyring, &export.stdout).unwrap();
+        assert!(verify_signature_trusted(&asc, &data, &keyring).is_ok());
+
+        let empty_keyring = work.join("empty.gpg");
+        fs::write(&empty_keyring, b"").unwrap();
+        assert!(verify_signature_trusted(&asc, &data, &empty_keyring).is_err());
+
         fs::write(&data, "Format: 3.0 (quilt)\ntampered\n").unwrap();
         assert!(verify_signature(&asc, &data).is_err());
+        assert!(verify_signature_trusted(&asc, &data, &keyring).is_err());
 
         match prev {
             Some(v) => std::env::set_var("GNUPGHOME", v),

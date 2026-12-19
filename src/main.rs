@@ -10,7 +10,7 @@ use std::process::{Command, ExitCode};
 use sigmaos_dget::{
     fetch_list, parse_checksum_fields, parse_files, parse_sources_index, parse_spec,
     read_sources_index, resolve_sources, source_urls, verify_download, verify_signature,
-    verify_sumfile, SourceEntry, Spec,
+    verify_signature_trusted, verify_sumfile, SourceEntry, Spec,
 };
 
 const USAGE: &str = "usage: dget [options] <spec>...\n\
@@ -20,6 +20,8 @@ const USAGE: &str = "usage: dget [options] <spec>...\n\
 \x20options:\n\
 \x20      --base=URL       archive root URL for pool resolution\n\
 \x20      --sources=FILE   Debian Sources index (plain or .gz/.xz/.bz2/.lzma)\n\
+\x20      --keyring=FILE   pinned OpenPGP keyring for gpgv signature checks\n\
+\x20                       (env: SIGMAOS_GPG_KEYRING)\n\
 \x20  -d, --download        download resolved URLs into the current directory\n\
 \x20      (uses curl, falls back to wget; verifies Files: checksums\n\
 \x20      for local .dsc/.changes specs)\n\
@@ -84,6 +86,7 @@ fn emit_urls(urls: Vec<String>, base: &str, download: bool) -> Result<(), String
 fn main() -> ExitCode {
     let mut base = String::new();
     let mut sources_file: Option<String> = None;
+    let mut keyring = env::var("SIGMAOS_GPG_KEYRING").ok();
     let mut download = false;
     let mut specs = Vec::new();
     let argv: Vec<String> = env::args().skip(1).collect();
@@ -110,6 +113,14 @@ fn main() -> ExitCode {
                 return usage_error("option --sources requires an argument");
             }
             sources_file = Some(argv[i].clone());
+        } else if let Some(value) = arg.strip_prefix("--keyring=") {
+            keyring = Some(value.to_string());
+        } else if arg == "--keyring" {
+            i += 1;
+            if i >= argv.len() {
+                return usage_error("option --keyring requires an argument");
+            }
+            keyring = Some(argv[i].clone());
         } else if arg == "-d" || arg == "--download" {
             download = true;
         } else if arg == "-h" || arg == "--help" {
@@ -246,7 +257,13 @@ fn main() -> ExitCode {
                                     continue;
                                 }
                                 let data = Path::new(".").join(name);
-                                if let Err(err) = verify_signature(&asc, &data) {
+                                let sig_result = match &keyring {
+                                    Some(kr) => {
+                                        verify_signature_trusted(&asc, &data, Path::new(kr))
+                                    }
+                                    None => verify_signature(&asc, &data),
+                                };
+                                if let Err(err) = sig_result {
                                     eprintln!("dget: {err}");
                                     return ExitCode::from(1);
                                 }
