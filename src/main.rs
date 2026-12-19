@@ -4,7 +4,7 @@
 
 use std::env;
 use std::fs;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use sigmaos_dget::{
     fetch_list, parse_sources_index, parse_spec, read_sources_index, resolve_sources, source_urls,
@@ -18,6 +18,8 @@ const USAGE: &str = "usage: dget [options] <spec>...\n\
 \x20options:\n\
 \x20      --base=URL       archive root URL for pool resolution\n\
 \x20      --sources=FILE   Debian Sources index (plain or .gz/.xz/.bz2/.lzma)\n\
+\x20  -d, --download        download resolved URLs into the current directory\n\
+\x20      (uses curl, falls back to wget)\n\
 \x20  -h, --help           this help\n";
 
 fn usage_error(message: &str) -> ExitCode {
@@ -26,9 +28,60 @@ fn usage_error(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+fn url_filename(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let name = path.rsplit('/').next().unwrap_or("").trim();
+    if name.is_empty() {
+        "download".to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+fn fetch_url(url: &str, dest: &str) -> Result<(), String> {
+    match Command::new("curl")
+        .args(["-fSL", "--retry", "2", "-o", dest, url])
+        .status()
+    {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("curl exited with {status}")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match Command::new("wget").args(["-q", "-O", dest, url]).status() {
+                Ok(status) if status.success() => Ok(()),
+                Ok(status) => Err(format!("wget exited with {status}")),
+                Err(err) => Err(format!("neither curl nor wget available: {err}")),
+            }
+        }
+        Err(err) => Err(format!("cannot run curl: {err}")),
+    }
+}
+
+fn emit_urls(urls: Vec<String>, base: &str, download: bool) -> Result<(), String> {
+    for url in urls {
+        if download {
+            let target = if url.contains("://") {
+                url
+            } else {
+                format!(
+                    "{}/{}",
+                    base.trim_end_matches('/'),
+                    url.trim_start_matches('/')
+                )
+            };
+            let dest = url_filename(&target);
+            fetch_url(&target, &dest).map_err(|err| format!("{target}: {err}"))?;
+            println!("{dest}");
+        } else {
+            println!("{url}");
+        }
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut base = String::new();
     let mut sources_file: Option<String> = None;
+    let mut download = false;
     let mut specs = Vec::new();
     let argv: Vec<String> = env::args().skip(1).collect();
     let mut i = 0usize;
@@ -54,6 +107,8 @@ fn main() -> ExitCode {
                 return usage_error("option --sources requires an argument");
             }
             sources_file = Some(argv[i].clone());
+        } else if arg == "-d" || arg == "--download" {
+            download = true;
         } else if arg == "-h" || arg == "--help" {
             eprint!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -107,8 +162,11 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
                 for entry in resolved {
-                    for url in source_urls(&archive_base, entry) {
-                        println!("{url}");
+                    if let Err(err) =
+                        emit_urls(source_urls(&archive_base, entry), &archive_base, download)
+                    {
+                        eprintln!("dget: {err}");
+                        return ExitCode::from(1);
                     }
                 }
                 continue;
@@ -144,8 +202,9 @@ fn main() -> ExitCode {
         };
         match fetch_list(&spec, text.as_deref(), &effective_base) {
             Ok(urls) => {
-                for url in urls {
-                    println!("{url}");
+                if let Err(err) = emit_urls(urls, &archive_base, download) {
+                    eprintln!("dget: {err}");
+                    return ExitCode::from(1);
                 }
             }
             Err(err) => {

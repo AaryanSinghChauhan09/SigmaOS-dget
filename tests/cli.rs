@@ -62,6 +62,41 @@ fn cli_sources_resolves_package_and_version() {
 }
 
 #[test]
+fn cli_download_file_url() {
+    let has_downloader = Command::new("curl").arg("--version").output().is_ok()
+        || Command::new("wget").arg("--version").output().is_ok();
+    if !has_downloader {
+        return;
+    }
+
+    let tag = format!("sigmaos-dget-dl-{}", std::process::id());
+    let src_dir = std::env::temp_dir().join(&tag).join("src");
+    let dst_dir = std::env::temp_dir().join(&tag).join("dst");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::create_dir_all(&dst_dir).unwrap();
+    let source = src_dir.join("payload.tar.gz");
+    fs::write(&source, b"dget-download-ok\n").unwrap();
+    let url = format!("file://{}", source.display());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_dget"))
+        .args(["--download", &url])
+        .current_dir(&dst_dir)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let saved = dst_dir.join("payload.tar.gz");
+    assert_eq!(fs::read(&saved).unwrap(), b"dget-download-ok\n");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("payload.tar.gz"));
+
+    fs::remove_dir_all(std::env::temp_dir().join(&tag)).ok();
+}
+
+#[test]
 fn cli_sources_missing_package_fails() {
     let path = write_sources("missing");
 

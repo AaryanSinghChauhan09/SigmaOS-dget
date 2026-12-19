@@ -23,7 +23,13 @@ dget http://x/y.deb               # pass-through URL
 dget foo=1.2-1                    # pool candidates
 dget --sources=Sources.gz foo     # resolve newest foo via Sources index
 dget --sources=Sources.xz foo=1.2-1
+dget -d foo_1.2-1.dsc             # download Files: members into cwd
 ```
+
+`-d`/`--download` fetches every resolved URL into the current directory
+using `curl` (with `--retry`), falling back to `wget` when curl is absent.
+Relative pool candidates are resolved against `--base` (default
+`https://deb.debian.org/debian`) before download.
 
 ## Library
 
