@@ -8,9 +8,12 @@ Language: Rust
 Parses dget specs — URLs, `.dsc`/`.changes` files, `pkg=version`, bare
 `pkg` — extracts the `Files:` member list from `.dsc`/`.changes`
 deb822 content, and produces the ordered download URL list (descriptor
-last). `pkg`/`pkg=version` specs emit Debian pool candidates using the
-first-letter prefix rules (`1`/`2`/`3/x`/`x`) across
-`main`/`contrib`/`non-free`.
+last). With `--sources=FILE`, `pkg`/`pkg=version` resolve through a
+Debian `Sources` index (plain or `.gz`/`.xz`/`.bz2`/`.lzma`), choosing
+the newest Debian-policy version for bare `pkg` and emitting pool URLs
+from each stanza's `Directory` + `Files:`. Without `--sources`,
+`pkg`/`pkg=version` specs still emit first-letter pool candidates
+(`1`/`2`/`3/x`/`x`) across `main`/`contrib`/`non-free`.
 
 ## Usage
 
@@ -18,12 +21,16 @@ first-letter prefix rules (`1`/`2`/`3/x`/`x`) across
 dget foo_1.2-1.dsc [--base=URL]   # enumerate Files: downloads
 dget http://x/y.deb               # pass-through URL
 dget foo=1.2-1                    # pool candidates
+dget --sources=Sources.gz foo     # resolve newest foo via Sources index
+dget --sources=Sources.xz foo=1.2-1
 ```
 
 ## Library
 
 `parse_spec`, `parse_files`, `download_urls`, `package_dsc_candidates`,
-`fetch_list`, `Spec`, `DscFile`.
+`parse_sources_index`, `resolve_sources`, `source_urls`,
+`compare_debian_versions`, `read_sources_index`, `fetch_list`, `Spec`,
+`DscFile`, `SourceEntry`.
 
 ## See Also
 

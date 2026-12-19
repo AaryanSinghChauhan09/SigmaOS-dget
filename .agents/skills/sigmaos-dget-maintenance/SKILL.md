@@ -10,12 +10,12 @@ Use this skill whenever modifying `SigmaOS-dget` code, manifests, tests, or docu
 ## 1. Current Component Status (Observed)
 
 - **Component:** `SigmaOS-dget` · **Version:** `0.1.0` · **Category:** `packaging` · **Maturity:** `stable`
-- **Primary Language:** `Rust` · **Source Files:** 2 (414 non-empty LOC) · **Dedicated Test Files:** 0
+- **Primary Language:** `Rust` · **Source Files:** 3 (`src/lib.rs`, `src/main.rs`, `tests/cli.rs`; 967 total lines) · **Dedicated Test Files:** 1
 - **Rust Safety Guard (`#![forbid(unsafe_code)]`):** Yes
 - **Provides:** `dget`, `sigmaos-dget`
 - **Depends On:** None declared
-- **Test Evidence:** cargo test: 8 unit tests green; clippy -D warnings clean; fmt clean
-- **Next Milestone:** Sources-index lookup for pkg/pkg=version resolution; actual HTTP download; .dsc signature (.asc) fetch
+- **Test Evidence:** cargo test: 14 unit + 2 CLI integration tests green; clippy -D warnings clean; fmt clean
+- **Next Milestone:** actual HTTP download; .dsc signature (.asc) fetch
 
 ## 2. Source of Truth
 
@@ -43,7 +43,7 @@ Use this skill whenever modifying `SigmaOS-dget` code, manifests, tests, or docu
 - [ ] Verify lockfile/manifest parsing, checksum validation, and failure-path tests.
 - [ ] Maintain CLI flag parity (`--dry-run`, `--arch`, `--json`, `-h/--help`).
 - [ ] Keep `COMPONENT.toml` `[contract]` `provides`/`depends_on` synced with `SigmaOS/COMPONENTS.toml`.
-- [ ] Add `tests/` integration tests using Arrange-Act-Assert (AAA) and FIRST principles.
+- [x] Add `tests/` integration tests using Arrange-Act-Assert (AAA) and FIRST principles.
 
 ## 5. Mandatory Verification Gate
 

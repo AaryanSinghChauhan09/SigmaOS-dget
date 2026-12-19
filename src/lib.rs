@@ -9,6 +9,10 @@
 //! spec parsing, `.dsc`/`.changes` deb822 parsing, `Files:` extraction,
 //! and download-list construction.
 
+use std::cmp::Ordering;
+use std::fs;
+use std::process::Command;
+
 /// Errors parsing dget arguments or control files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DgetError {
@@ -18,6 +22,8 @@ pub enum DgetError {
     NoFilesField,
     /// Malformed `Files:` row.
     BadFilesRow(String),
+    /// Filesystem/process failure while reading an index.
+    Io(String),
 }
 
 impl std::fmt::Display for DgetError {
@@ -26,6 +32,7 @@ impl std::fmt::Display for DgetError {
             Self::BadSpec(s) => write!(f, "cannot parse package spec {s:?}"),
             Self::NoFilesField => write!(f, "control file has no Files: field"),
             Self::BadFilesRow(s) => write!(f, "malformed Files row: {s:?}"),
+            Self::Io(s) => write!(f, "{s}"),
         }
     }
 }
@@ -113,6 +120,30 @@ pub struct DscFile {
     pub filename: String,
 }
 
+/// Parse one `Files:`-style field body into file entries.
+fn parse_files_value(section: &str, value: &str) -> Result<Vec<DscFile>, DgetError> {
+    let mut out = Vec::new();
+    for row in value.lines() {
+        let mut it = row.split_whitespace();
+        let (Some(sum), Some(sz), Some(name)) = (it.next(), it.next(), it.next()) else {
+            return Err(DgetError::BadFilesRow(row.to_string()));
+        };
+        if sum.len() < 32 || !sz.chars().all(|c| c.is_ascii_digit()) {
+            return Err(DgetError::BadFilesRow(row.to_string()));
+        }
+        let size = sz
+            .parse::<u64>()
+            .map_err(|_| DgetError::BadFilesRow(row.to_string()))?;
+        out.push(DscFile {
+            section: section.to_string(),
+            checksum: sum.to_string(),
+            size,
+            filename: name.to_string(),
+        });
+    }
+    Ok(out)
+}
+
 /// Parse `.dsc` or `.changes` content into file entries.
 ///
 /// `.dsc`: single `Files:` field, rows `<md5> <size> <name>`.
@@ -151,24 +182,7 @@ pub fn parse_files(text: &str) -> Result<Vec<DscFile>, DgetError> {
         if !key.eq_ignore_ascii_case("files") {
             continue;
         }
-        for row in value.lines() {
-            let mut it = row.split_whitespace();
-            let (Some(sum), Some(sz), Some(name)) = (it.next(), it.next(), it.next()) else {
-                return Err(DgetError::BadFilesRow(row.to_string()));
-            };
-            if sum.len() < 32 || !sz.chars().all(|c| c.is_ascii_digit()) {
-                return Err(DgetError::BadFilesRow(row.to_string()));
-            }
-            let size = sz
-                .parse::<u64>()
-                .map_err(|_| DgetError::BadFilesRow(row.to_string()))?;
-            out.push(DscFile {
-                section: key.clone(),
-                checksum: sum.to_string(),
-                size,
-                filename: name.to_string(),
-            });
-        }
+        out.extend(parse_files_value(key, value)?);
     }
     if out.is_empty() {
         return Err(DgetError::NoFilesField);
@@ -215,6 +229,271 @@ pub fn package_dsc_candidates(spec: &Spec) -> Vec<String> {
         .iter()
         .map(|c| format!("pool/{c}/{prefix}/{name}/{file}"))
         .collect()
+}
+
+/// One stanza of a Debian `Sources` index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceEntry {
+    /// Source package name (`Package` field).
+    pub package: String,
+    /// Source version (`Version` field).
+    pub version: String,
+    /// Pool directory holding the files (`Directory` field).
+    pub directory: String,
+    /// Files listed by the stanza's `Files:` field.
+    pub files: Vec<DscFile>,
+}
+
+/// Split deb822 text into stanzas of `Key: value` fields.
+fn deb822_stanzas(text: &str) -> Vec<Vec<(String, String)>> {
+    let mut stanzas = Vec::new();
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        if raw.trim().is_empty() {
+            if !fields.is_empty() {
+                stanzas.push(std::mem::take(&mut fields));
+            }
+            continue;
+        }
+        if raw.starts_with(' ') || raw.starts_with('\t') {
+            if let Some((_, v)) = fields.last_mut() {
+                let cont = raw
+                    .strip_prefix(|ch| ch == ' ' || ch == '\t')
+                    .unwrap_or(raw);
+                if !v.is_empty() {
+                    v.push('\n');
+                }
+                v.push_str(cont);
+            }
+            continue;
+        }
+        if let Some((k, v)) = raw.split_once(':') {
+            fields.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    if !fields.is_empty() {
+        stanzas.push(fields);
+    }
+    stanzas
+}
+
+/// Parse a Debian `Sources` index into source entries.
+pub fn parse_sources_index(text: &str) -> Result<Vec<SourceEntry>, DgetError> {
+    let mut entries = Vec::new();
+    for stanza in deb822_stanzas(text) {
+        let mut package = None;
+        let mut version = None;
+        let mut directory = None;
+        let mut files = None;
+        for (key, value) in stanza {
+            match key.to_ascii_lowercase().as_str() {
+                "package" => package = Some(value),
+                "version" => version = Some(value),
+                "directory" => directory = Some(value),
+                "files" => files = Some(value),
+                _ => {}
+            }
+        }
+        let (Some(package), Some(version), Some(directory)) = (package, version, directory) else {
+            continue;
+        };
+        let files = match files {
+            Some(value) => parse_files_value("Files", &value)?,
+            None => Vec::new(),
+        };
+        entries.push(SourceEntry {
+            package,
+            version,
+            directory,
+            files,
+        });
+    }
+    Ok(entries)
+}
+
+fn cmp_numstr(a: &str, b: &str) -> Ordering {
+    let a = a.trim_start_matches('0');
+    let b = b.trim_start_matches('0');
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn order_byte(c: u8) -> i32 {
+    if c == b'~' {
+        -1
+    } else if c == 0 {
+        0
+    } else {
+        i32::from(c)
+    }
+}
+
+/// Debian version string comparison for upstream/revision parts.
+fn ver_strcmp(a: &str, b: &str) -> Ordering {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let (mut i, mut j) = (0usize, 0usize);
+    loop {
+        if i >= a.len() && j >= b.len() {
+            return Ordering::Equal;
+        }
+        let da = i < a.len() && a[i].is_ascii_digit();
+        let db = j < b.len() && b[j].is_ascii_digit();
+        if da && db {
+            let si = i;
+            while i < a.len() && a[i].is_ascii_digit() {
+                i += 1;
+            }
+            let sj = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let na = std::str::from_utf8(&a[si..i]).unwrap_or("");
+            let nb = std::str::from_utf8(&b[sj..j]).unwrap_or("");
+            let ord = cmp_numstr(na, nb);
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            continue;
+        }
+        let ca = if i < a.len() { a[i] } else { 0 };
+        let cb = if j < b.len() { b[j] } else { 0 };
+        let (oa, ob) = (order_byte(ca), order_byte(cb));
+        if oa != ob {
+            return oa.cmp(&ob);
+        }
+        i += 1;
+        j += 1;
+    }
+}
+
+fn split_epoch(version: &str) -> (&str, &str) {
+    match version.split_once(':') {
+        Some((epoch, rest)) => (epoch, rest),
+        None => ("0", version),
+    }
+}
+
+fn split_revision(version: &str) -> (&str, &str) {
+    match version.rsplit_once('-') {
+        Some((upstream, revision)) => (upstream, revision),
+        None => (version, ""),
+    }
+}
+
+/// Debian policy version ordering: epoch, upstream, then revision.
+pub fn compare_debian_versions(a: &str, b: &str) -> Ordering {
+    let (ea, ra) = split_epoch(a);
+    let (eb, rb) = split_epoch(b);
+    let ord = cmp_numstr(ea, eb);
+    if ord != Ordering::Equal {
+        return ord;
+    }
+    let (ua, da) = split_revision(ra);
+    let (ub, db) = split_revision(rb);
+    let ord = ver_strcmp(ua, ub);
+    if ord != Ordering::Equal {
+        return ord;
+    }
+    ver_strcmp(da, db)
+}
+
+/// Resolve a `Spec::Package` against parsed `Sources` index entries.
+///
+/// `pkg=version` keeps exact matches; bare `pkg` keeps the newest version
+/// (all entries tied at that version are returned).
+pub fn resolve_sources<'a>(
+    entries: &'a [SourceEntry],
+    spec: &Spec,
+) -> Result<Vec<&'a SourceEntry>, DgetError> {
+    let Spec::Package { name, version } = spec else {
+        return Err(DgetError::BadSpec(format!("{spec:?}")));
+    };
+    let mut matches: Vec<&SourceEntry> = entries
+        .iter()
+        .filter(|entry| entry.package == *name)
+        .collect();
+    if matches.is_empty() {
+        return Ok(matches);
+    }
+    if let Some(version) = version {
+        matches.retain(|entry| entry.version == *version);
+        return Ok(matches);
+    }
+    let mut best: Option<&str> = None;
+    for entry in &matches {
+        let version = entry.version.as_str();
+        best = Some(match best {
+            None => version,
+            Some(current) if compare_debian_versions(version, current) == Ordering::Greater => {
+                version
+            }
+            Some(current) => current,
+        });
+    }
+    if let Some(best_version) = best {
+        matches.retain(|entry| entry.version == best_version);
+    }
+    Ok(matches)
+}
+
+/// `.dsc` filename for a source entry; epoch `:` is percent-encoded.
+fn dsc_filename(package: &str, version: &str) -> String {
+    format!("{}_{}.dsc", package, version.replace(':', "%3a"))
+}
+
+/// Ordered download URLs for one resolved `Sources` entry.
+///
+/// `base` is the archive root (for example `https://deb.debian.org/debian`);
+/// `entry.directory` is appended to reach the pool directory. The `.dsc` is
+/// emitted last, matching `download_urls`.
+pub fn source_urls(base: &str, entry: &SourceEntry) -> Vec<String> {
+    let base = base.trim_end_matches('/');
+    let directory = entry.directory.trim_matches('/');
+    let mut names: Vec<String> = entry
+        .files
+        .iter()
+        .map(|file| file.filename.clone())
+        .collect();
+    let dsc = dsc_filename(&entry.package, &entry.version);
+    if !names.iter().any(|name| name == &dsc) {
+        names.push(dsc);
+    }
+    names.sort_by_key(|name| name.ends_with(".dsc") || name.ends_with(".changes"));
+    names
+        .into_iter()
+        .map(|name| format!("{base}/{directory}/{name}"))
+        .collect()
+}
+
+/// Read a `Sources` index, decompressing common archive extensions.
+pub fn read_sources_index(path: &str) -> Result<String, DgetError> {
+    let decompressor: &[&str] = if path.ends_with(".gz") {
+        &["gzip", "-dc"]
+    } else if path.ends_with(".xz") {
+        &["xz", "-dc"]
+    } else if path.ends_with(".bz2") {
+        &["bzip2", "-dc"]
+    } else if path.ends_with(".lzma") {
+        &["lzma", "-dc"]
+    } else {
+        &[]
+    };
+    if decompressor.is_empty() {
+        return fs::read_to_string(path)
+            .map_err(|err| DgetError::Io(format!("cannot read {path}: {err}")));
+    }
+    let output = Command::new(decompressor[0])
+        .args(&decompressor[1..])
+        .arg(path)
+        .output()
+        .map_err(|err| DgetError::Io(format!("cannot run {}: {err}", decompressor[0])))?;
+    if !output.status.success() {
+        return Err(DgetError::Io(format!(
+            "{} failed for {path}",
+            decompressor[0]
+        )));
+    }
+    String::from_utf8(output.stdout).map_err(|err| DgetError::Io(err.to_string()))
 }
 
 /// Everything dget would fetch for one spec, given the `.dsc` content
@@ -356,5 +635,97 @@ Checksums-Sha256:
     fn malformed_files_row_errors() {
         let bad = "Files:\n not-a-row\n";
         assert!(matches!(parse_files(bad), Err(DgetError::BadFilesRow(_))));
+    }
+
+    const SOURCES_INDEX: &str = "\
+Package: foo
+Version: 1.0-1
+Directory: pool/main/f/foo
+Files:
+ d41d8cd98f00b204e9800998ecf8427e 102400 foo_1.0.orig.tar.gz
+ 098f6bcd4621d373cade4e832627b4f6 1024 foo_1.0-1.dsc
+
+Package: foo
+Version: 1.2-1
+Directory: pool/main/f/foo
+Files:
+ d41d8cd98f00b204e9800998ecf8427e 102400 foo_1.2.orig.tar.gz
+ 098f6bcd4621d373cade4e832627b4f6 1024 foo_1.2-1.dsc
+
+Package: bar
+Version: 2.0-1
+Directory: pool/main/b/bar
+Files:
+ 5d41402abc4b2a76b9719d911017c592 51200 bar_2.0.orig.tar.xz
+";
+
+    #[test]
+    fn parse_sources_index_stanzas() {
+        let entries = parse_sources_index(SOURCES_INDEX).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].package, "foo");
+        assert_eq!(entries[0].version, "1.0-1");
+        assert_eq!(entries[0].directory, "pool/main/f/foo");
+        assert_eq!(entries[0].files.len(), 2);
+        assert_eq!(entries[2].package, "bar");
+    }
+
+    #[test]
+    fn resolve_sources_picks_newest_version() {
+        let entries = parse_sources_index(SOURCES_INDEX).unwrap();
+        let spec = parse_spec("foo").unwrap();
+        let resolved = resolve_sources(&entries, &spec).unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].version, "1.2-1");
+    }
+
+    #[test]
+    fn resolve_sources_exact_version_and_missing() {
+        let entries = parse_sources_index(SOURCES_INDEX).unwrap();
+        let exact = parse_spec("foo=1.0-1").unwrap();
+        let resolved = resolve_sources(&entries, &exact).unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].version, "1.0-1");
+
+        let missing = parse_spec("baz").unwrap();
+        assert!(resolve_sources(&entries, &missing).unwrap().is_empty());
+        let wrong_version = parse_spec("foo=9.9-1").unwrap();
+        assert!(resolve_sources(&entries, &wrong_version)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn resolve_sources_rejects_non_package_spec() {
+        let entries = parse_sources_index(SOURCES_INDEX).unwrap();
+        let url = parse_spec("http://example.invalid/foo").unwrap();
+        assert!(matches!(
+            resolve_sources(&entries, &url),
+            Err(DgetError::BadSpec(_))
+        ));
+    }
+
+    #[test]
+    fn source_urls_use_directory_and_dsc_last() {
+        let entries = parse_sources_index(SOURCES_INDEX).unwrap();
+        let urls = source_urls("https://deb.debian.org/debian", &entries[1]);
+        assert_eq!(urls.len(), 2);
+        assert!(urls[0].contains("/pool/main/f/foo/foo_1.2.orig.tar.gz"));
+        assert!(urls[1].contains("/pool/main/f/foo/foo_1.2-1.dsc"));
+        assert_eq!(
+            urls.last().unwrap().rsplit('/').next().unwrap(),
+            "foo_1.2-1.dsc"
+        );
+    }
+
+    #[test]
+    fn debian_version_ordering() {
+        use std::cmp::Ordering::*;
+        assert_eq!(compare_debian_versions("1.0-1", "1.2-1"), Less);
+        assert_eq!(compare_debian_versions("1.2-1", "1.0-1"), Greater);
+        assert_eq!(compare_debian_versions("1:1.0-1", "2.0-1"), Greater);
+        assert_eq!(compare_debian_versions("1.0~beta-1", "1.0-1"), Less);
+        assert_eq!(compare_debian_versions("1.0-1", "1.0-2"), Less);
+        assert_eq!(compare_debian_versions("2:1.0", "10:1.0"), Less);
     }
 }
