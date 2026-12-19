@@ -29,7 +29,9 @@ dget -d foo_1.2-1.dsc             # download Files: members into cwd
 `-d`/`--download` fetches every resolved URL into the current directory
 using `curl` (with `--retry`), falling back to `wget` when curl is absent.
 Relative pool candidates are resolved against `--base` (default
-`https://deb.debian.org/debian`) before download.
+`https://deb.debian.org/debian`) before download. For local
+`.dsc`/`.changes` specs, downloaded members are verified against the
+`Files:` size + MD5 checksums after fetching.
 
 ## Library
 

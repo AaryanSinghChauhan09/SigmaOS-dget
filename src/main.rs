@@ -4,11 +4,12 @@
 
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use sigmaos_dget::{
-    fetch_list, parse_sources_index, parse_spec, read_sources_index, resolve_sources, source_urls,
-    SourceEntry, Spec,
+    fetch_list, parse_files, parse_sources_index, parse_spec, read_sources_index, resolve_sources,
+    source_urls, verify_download, SourceEntry, Spec,
 };
 
 const USAGE: &str = "usage: dget [options] <spec>...\n\
@@ -19,7 +20,8 @@ const USAGE: &str = "usage: dget [options] <spec>...\n\
 \x20      --base=URL       archive root URL for pool resolution\n\
 \x20      --sources=FILE   Debian Sources index (plain or .gz/.xz/.bz2/.lzma)\n\
 \x20  -d, --download        download resolved URLs into the current directory\n\
-\x20      (uses curl, falls back to wget)\n\
+\x20      (uses curl, falls back to wget; verifies Files: checksums\n\
+\x20      for local .dsc/.changes specs)\n\
 \x20  -h, --help           this help\n";
 
 fn usage_error(message: &str) -> ExitCode {
@@ -205,6 +207,21 @@ fn main() -> ExitCode {
                 if let Err(err) = emit_urls(urls, &archive_base, download) {
                     eprintln!("dget: {err}");
                     return ExitCode::from(1);
+                }
+                // After -d on a local .dsc/.changes, verify every Files:
+                // member (size + MD5) like upstream dget does.
+                if download {
+                    if let (Spec::Dsc(_) | Spec::Changes(_), Some(text)) = (&spec, text.as_deref())
+                    {
+                        if let Ok(files) = parse_files(text) {
+                            for file in &files {
+                                if let Err(err) = verify_download(file, Path::new(".")) {
+                                    eprintln!("dget: {err}");
+                                    return ExitCode::from(1);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Err(err) => {

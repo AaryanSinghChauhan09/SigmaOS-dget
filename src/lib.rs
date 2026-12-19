@@ -11,6 +11,7 @@
 
 use std::cmp::Ordering;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 /// Errors parsing dget arguments or control files.
@@ -24,6 +25,8 @@ pub enum DgetError {
     BadFilesRow(String),
     /// Filesystem/process failure while reading an index.
     Io(String),
+    /// Downloaded file failed size or checksum verification.
+    VerifyFailed(String),
 }
 
 impl std::fmt::Display for DgetError {
@@ -33,6 +36,7 @@ impl std::fmt::Display for DgetError {
             Self::NoFilesField => write!(f, "control file has no Files: field"),
             Self::BadFilesRow(s) => write!(f, "malformed Files row: {s:?}"),
             Self::Io(s) => write!(f, "{s}"),
+            Self::VerifyFailed(s) => write!(f, "{s}"),
         }
     }
 }
@@ -208,6 +212,49 @@ pub fn download_urls(base: &str, files: &[DscFile]) -> Vec<String> {
         }
     }
     urls
+}
+
+/// Verify a downloaded file against its `Files:` row (size + MD5).
+///
+/// Debian `Files:` checksums are MD5; stronger `Checksums-*` fields are
+/// not parsed by this component. Uses the system `md5sum` so no crypto
+/// dependency is required.
+pub fn verify_download(file: &DscFile, dir: &Path) -> Result<(), DgetError> {
+    let path = dir.join(&file.filename);
+    let meta = fs::metadata(&path)
+        .map_err(|e| DgetError::Io(format!("cannot stat {}: {e}", path.display())))?;
+    if meta.len() != file.size {
+        return Err(DgetError::VerifyFailed(format!(
+            "{}: size mismatch: expected {}, got {}",
+            file.filename,
+            file.size,
+            meta.len()
+        )));
+    }
+    let output = Command::new("md5sum")
+        .arg("--")
+        .arg(&path)
+        .output()
+        .map_err(|e| DgetError::Io(format!("cannot run md5sum: {e}")))?;
+    if !output.status.success() {
+        return Err(DgetError::Io(format!(
+            "md5sum failed for {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let actual = String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if actual != file.checksum.to_ascii_lowercase() {
+        return Err(DgetError::VerifyFailed(format!(
+            "{}: md5 mismatch: expected {}, got {}",
+            file.filename, file.checksum, actual
+        )));
+    }
+    Ok(())
 }
 
 /// Derive candidate `.dsc` URLs for `pkg=version` or `pkg` specs.
@@ -653,6 +700,42 @@ Checksums-Sha256:
         // Url spec passes through
         let u = parse_spec("http://x/y.deb").unwrap();
         assert_eq!(fetch_list(&u, None, "").unwrap(), vec!["http://x/y.deb"]);
+    }
+
+    #[test]
+    fn verify_download_checks_size_and_md5() {
+        let dir = std::env::temp_dir().join(format!("sigmaos-dget-verify-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let name = "payload.tar.gz";
+        fs::write(dir.join(name), b"dget-download-ok\n").unwrap();
+
+        let good = DscFile {
+            section: "Files".into(),
+            checksum: "7d5a52d4b4a2c87c2db788faad9c4dec".into(),
+            size: 17,
+            filename: name.into(),
+        };
+        assert!(verify_download(&good, &dir).is_ok());
+
+        let bad_sum = DscFile {
+            checksum: "0".repeat(32),
+            ..good.clone()
+        };
+        assert!(matches!(
+            verify_download(&bad_sum, &dir),
+            Err(DgetError::VerifyFailed(_))
+        ));
+
+        let bad_size = DscFile {
+            size: 1,
+            ..good.clone()
+        };
+        assert!(matches!(
+            verify_download(&bad_size, &dir),
+            Err(DgetError::VerifyFailed(_))
+        ));
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
