@@ -231,7 +231,7 @@ pub fn package_dsc_candidates(spec: &Spec) -> Vec<String> {
         3 => format!("3/{}", &name[..1]),
         _ => name[..1].to_string(),
     };
-    ["main", "contrib", "non-free"]
+    ["main", "contrib", "non-free", "non-free-firmware"]
         .iter()
         .map(|c| format!("pool/{c}/{prefix}/{name}/{file}"))
         .collect()
@@ -627,6 +627,9 @@ Checksums-Sha256:
         assert!(cands
             .iter()
             .any(|c| c.contains("pool/contrib/3/a/apt/apt_2.6.dsc")));
+        assert!(cands
+            .iter()
+            .any(|c| c.contains("pool/non-free-firmware/3/a/apt/apt_2.6.dsc")));
         // 3-letter name → 3/x prefix
         let spec2 = parse_spec("ed=1.0").unwrap();
         let c2 = package_dsc_candidates(&spec2);
