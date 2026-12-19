@@ -221,6 +221,7 @@ pub fn package_dsc_candidates(spec: &Spec) -> Vec<String> {
     let Spec::Package { name, version } = spec else {
         return Vec::new();
     };
+    let name = name.to_ascii_lowercase();
     let ver = version.clone().unwrap_or_else(|| "VERSION".to_string());
     let file = format!("{name}_{ver}.dsc");
     // Prefix rule: len 1→"1", 2→"2", 3→"3/<c>", else "<c>".
@@ -630,6 +631,13 @@ Checksums-Sha256:
         assert!(cands
             .iter()
             .any(|c| c.contains("pool/non-free-firmware/3/a/apt/apt_2.6.dsc")));
+        let upper = Spec::Package {
+            name: "APT".into(),
+            version: Some("2.6".into()),
+        };
+        assert!(package_dsc_candidates(&upper)
+            .iter()
+            .any(|c| c.contains("pool/main/3/a/apt/apt_2.6.dsc")));
         // 3-letter name → 3/x prefix
         let spec2 = parse_spec("ed=1.0").unwrap();
         let c2 = package_dsc_candidates(&spec2);
