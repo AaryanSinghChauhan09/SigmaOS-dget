@@ -31,14 +31,16 @@ using `curl` (with `--retry`), falling back to `wget` when curl is absent.
 Relative pool candidates are resolved against `--base` (default
 `https://deb.debian.org/debian`) before download. For local
 `.dsc`/`.changes` specs, downloaded members are verified against the
-`Files:` size + MD5 checksums after fetching.
+`Files:` size + MD5 checksums after fetching, and any downloaded
+`.asc` detached signatures over `.dsc`/`.changes` members are checked
+with `gpg --verify`.
 
 ## Library
 
 `parse_spec`, `parse_files`, `download_urls`, `package_dsc_candidates`,
 `parse_sources_index`, `resolve_sources`, `source_urls`,
-`compare_debian_versions`, `read_sources_index`, `fetch_list`, `Spec`,
-`DscFile`, `SourceEntry`.
+`compare_debian_versions`, `read_sources_index`, `fetch_list`,
+`verify_download`, `verify_signature`, `Spec`, `DscFile`, `SourceEntry`.
 
 ## See Also
 

@@ -257,6 +257,29 @@ pub fn verify_download(file: &DscFile, dir: &Path) -> Result<(), DgetError> {
     Ok(())
 }
 
+/// Verify a detached ASCII-armored signature (`.asc`) over `data`.
+///
+/// Uses `gpg --verify`; exit status 0 means the signature is cryptographically
+/// good. Key trust is not enforced — callers needing strong trust should pin
+/// keys via a dedicated keyring or `gpgv`.
+pub fn verify_signature(asc_path: &Path, data_path: &Path) -> Result<(), DgetError> {
+    let output = Command::new("gpg")
+        .args(["--batch", "--verify"])
+        .arg(asc_path)
+        .arg(data_path)
+        .output()
+        .map_err(|e| DgetError::Io(format!("cannot run gpg: {e}")))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(DgetError::VerifyFailed(format!(
+            "bad signature for {}: {}",
+            data_path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )))
+    }
+}
+
 /// Derive candidate `.dsc` URLs for `pkg=version` or `pkg` specs.
 ///
 /// Debian pool layout: `pool/<component>/<prefix>/<source>/<file>` where
@@ -736,6 +759,83 @@ Checksums-Sha256:
         ));
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn verify_signature_accepts_good_and_rejects_tampered() {
+        if Command::new("gpg").arg("--version").output().is_err() {
+            return;
+        }
+        let tag = format!("sigmaos-dget-gpg-{}", std::process::id());
+        let home = std::env::temp_dir().join(&tag).join("gnupg");
+        let work = std::env::temp_dir().join(&tag).join("work");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&work).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let prev = std::env::var_os("GNUPGHOME");
+        std::env::set_var("GNUPGHOME", &home);
+
+        let uid = "dget-test <dget@test>";
+        let gen = Command::new("gpg")
+            .args([
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+                "--quick-generate-key",
+                uid,
+                "ed25519",
+                "sign",
+                "never",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            gen.status.success(),
+            "keygen: {}",
+            String::from_utf8_lossy(&gen.stderr)
+        );
+
+        let data = work.join("foo_1.0-1.dsc");
+        fs::write(&data, "Format: 3.0 (quilt)\n").unwrap();
+        let asc = work.join("foo_1.0-1.dsc.asc");
+        let sign = Command::new("gpg")
+            .args([
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+                "--local-user",
+                uid,
+                "--armor",
+                "--detach-sign",
+                "-o",
+            ])
+            .arg(&asc)
+            .arg(&data)
+            .output()
+            .unwrap();
+        assert!(
+            sign.status.success(),
+            "sign: {}",
+            String::from_utf8_lossy(&sign.stderr)
+        );
+
+        assert!(verify_signature(&asc, &data).is_ok());
+        fs::write(&data, "Format: 3.0 (quilt)\ntampered\n").unwrap();
+        assert!(verify_signature(&asc, &data).is_err());
+
+        match prev {
+            Some(v) => std::env::set_var("GNUPGHOME", v),
+            None => std::env::remove_var("GNUPGHOME"),
+        }
+        fs::remove_dir_all(std::env::temp_dir().join(&tag)).ok();
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::process::{Command, ExitCode};
 
 use sigmaos_dget::{
     fetch_list, parse_files, parse_sources_index, parse_spec, read_sources_index, resolve_sources,
-    source_urls, verify_download, SourceEntry, Spec,
+    source_urls, verify_download, verify_signature, SourceEntry, Spec,
 };
 
 const USAGE: &str = "usage: dget [options] <spec>...\n\
@@ -216,6 +216,24 @@ fn main() -> ExitCode {
                         if let Ok(files) = parse_files(text) {
                             for file in &files {
                                 if let Err(err) = verify_download(file, Path::new(".")) {
+                                    eprintln!("dget: {err}");
+                                    return ExitCode::from(1);
+                                }
+                            }
+                            // Verify detached .asc signatures for downloaded
+                            // .dsc/.changes members when present.
+                            for file in &files {
+                                if !(file.filename.ends_with(".dsc")
+                                    || file.filename.ends_with(".changes"))
+                                {
+                                    continue;
+                                }
+                                let asc = Path::new(".").join(format!("{}.asc", file.filename));
+                                if !asc.exists() {
+                                    continue;
+                                }
+                                let data = Path::new(".").join(&file.filename);
+                                if let Err(err) = verify_signature(&asc, &data) {
                                     eprintln!("dget: {err}");
                                     return ExitCode::from(1);
                                 }
