@@ -8,8 +8,9 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use sigmaos_dget::{
-    fetch_list, parse_files, parse_sources_index, parse_spec, read_sources_index, resolve_sources,
-    source_urls, verify_download, verify_signature, SourceEntry, Spec,
+    fetch_list, parse_checksum_fields, parse_files, parse_sources_index, parse_spec,
+    read_sources_index, resolve_sources, source_urls, verify_download, verify_signature,
+    verify_sumfile, SourceEntry, Spec,
 };
 
 const USAGE: &str = "usage: dget [options] <spec>...\n\
@@ -214,25 +215,37 @@ fn main() -> ExitCode {
                     if let (Spec::Dsc(_) | Spec::Changes(_), Some(text)) = (&spec, text.as_deref())
                     {
                         if let Ok(files) = parse_files(text) {
-                            for file in &files {
-                                if let Err(err) = verify_download(file, Path::new(".")) {
-                                    eprintln!("dget: {err}");
-                                    return ExitCode::from(1);
+                            // Prefer Checksums-* (SHA-256 etc.) over the
+                            // legacy Files: MD5 when both are present.
+                            let sums = parse_checksum_fields(text).unwrap_or_default();
+                            let members: Vec<&str> = if sums.is_empty() {
+                                for file in &files {
+                                    if let Err(err) = verify_download(file, Path::new(".")) {
+                                        eprintln!("dget: {err}");
+                                        return ExitCode::from(1);
+                                    }
                                 }
-                            }
+                                files.iter().map(|f| f.filename.as_str()).collect()
+                            } else {
+                                for sf in &sums {
+                                    if let Err(err) = verify_sumfile(sf, Path::new(".")) {
+                                        eprintln!("dget: {err}");
+                                        return ExitCode::from(1);
+                                    }
+                                }
+                                sums.iter().map(|f| f.filename.as_str()).collect()
+                            };
                             // Verify detached .asc signatures for downloaded
                             // .dsc/.changes members when present.
-                            for file in &files {
-                                if !(file.filename.ends_with(".dsc")
-                                    || file.filename.ends_with(".changes"))
-                                {
+                            for name in members {
+                                if !(name.ends_with(".dsc") || name.ends_with(".changes")) {
                                     continue;
                                 }
-                                let asc = Path::new(".").join(format!("{}.asc", file.filename));
+                                let asc = Path::new(".").join(format!("{name}.asc"));
                                 if !asc.exists() {
                                     continue;
                                 }
-                                let data = Path::new(".").join(&file.filename);
+                                let data = Path::new(".").join(name);
                                 if let Err(err) = verify_signature(&asc, &data) {
                                     eprintln!("dget: {err}");
                                     return ExitCode::from(1);
