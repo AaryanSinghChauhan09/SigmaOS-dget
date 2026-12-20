@@ -1,5 +1,5 @@
 # SigmaOS-dget
-SigmaOS component. GPL-3.0-or-later. Rolling release.
+dget-compatible Debian source fetcher: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, Sources-index resolution, ordered download URLs, curl/wget download mode.
 No unsafe code. AAA tests. No secrets in code.
 
 `dget` resolves Debian source specs (`.dsc`/`.changes`/URL/`pkg=version`/`pkg`)
