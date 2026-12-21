@@ -8,7 +8,7 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 
 - **Component:** SigmaOS-dget
 - **Description:** dget-compatible Debian source fetcher: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, Sources-index resolution, ordered download URLs, curl/wget download mode
-- **Implementation:** Rust crate — 2 source file(s), ~1450 LOC
+- **Implementation:** Rust — 3 source file(s), ~1563 LOC + 3 shell script(s), ~149 LOC
 - **Language:** rust · **Maturity:** stable
 - **Tests:** `tests/` present · **CI workflows:** 2
 - **Last commit:** docs(contributing): replace stub with fleet-standard guide (2026-12-21)
