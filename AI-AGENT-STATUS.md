@@ -11,8 +11,8 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Implementation:** Rust — 3 source file(s), ~1563 LOC + 3 shell script(s), ~149 LOC
 - **Language:** rust · **Maturity:** stable
 - **Tests:** `tests/` present · **CI workflows:** 2
-- **Last commit:** docs(skill): fill maintenance status fields from STATUS.md (2026-12-21)
-- **Working tree:** clean
+- **Last commit:** docs: refresh STATUS.md what's-next + skill maturity + generated snapshots (2026-12-21)
+- **Working tree:** 1 uncommitted change(s)
 
 ## Connection status
 
@@ -22,6 +22,15 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Interconnect:** `tools-sigmaos.sh` present
 - **Provides:** dget, sigmaos-dget
 - **Depends on:** —
+
+## What's next
+
+- **Declared maturity:** `stable`
+- **Next milestone:** debian-archive-keyring default keyring; remaining devscripts option parity
+- **Test evidence:** cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring signature verification); tests/build-deb.sh: dpkg-deb pack + --help + version override; clippy -D warnings clean; fmt clean
+- Declared next milestone: debian-archive-keyring default keyring; remaining devscripts option parity
+- Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
 
 ## AI agent rules for future development
 
