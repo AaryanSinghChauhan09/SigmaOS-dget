@@ -15,7 +15,7 @@
 
 ## Contract
 
-- Provides:  dget  sigmaos-dget
+- Provides:  `dget`, `sigmaos-dget`
 - Depends on:  
 - Interconnect hook: `tools-sigmaos.sh`
 
