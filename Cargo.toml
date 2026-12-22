@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
 authors = ["SigmaOS Contributors"]
-description = "dget-compatible Debian source fetcher: spec parsing, .dsc/.changes Files: extraction, pool-path candidates, download list"
+description = "dget-compatible Debian source fetcher: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, Sources-index resolution, ordered download URLs, curl/wget download mode"
 repository = "https://github.com/AaryanSinghChauhan09/SigmaOS-dget"
 license = "GPL-3.0-or-later"
 keywords = ["sigmaos", "os", "debian", "dget", "devscripts", "apt"]
