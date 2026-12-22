@@ -3,7 +3,7 @@
 ## Component
 
 - **Name:** SigmaOS-dget
-- **Description:** dget-compatible Debian source fetcher model: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, pool first-letter candidates, Sources-index resolution, ordered download URLs
+- **Description:** dget-compatible Debian source fetcher: package-spec parsing (.dsc/.changes/URL/pkg=version), Files: field extraction, Sources-index resolution, ordered download URLs, curl/wget download mode
 - **Manifest:** `COMPONENT.toml`
 - **Agent rules:** `AGENTS.md`
 
