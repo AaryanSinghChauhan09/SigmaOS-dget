@@ -6,7 +6,7 @@ dget-compatible Debian source fetcher: package-spec parsing (.dsc/.changes/URL/p
 
 SigmaOS-dget is a SigmaOS component. **Kind:** library · **Category:** packaging
 
-**Provides:** `dget` `sigmaos-dget`
+**Provides:** `dget`, `sigmaos-dget`
 
 **Depends on:** (none)
 
