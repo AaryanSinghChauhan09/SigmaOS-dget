@@ -60,6 +60,12 @@ package. Flags: `--debug`, `--output=DIR`, `--version=VER`
 `verify_signature_trusted`, `parse_checksum_fields`, `Spec`, `DscFile`,
 `SumFile`, `SumAlgo`, `SourceEntry`.
 
+## What's next
+
+- Declared next milestone: debian-archive-keyring default keyring; remaining devscripts option parity
+- Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
+
 ## See Also
 
 - SigmaOS-apt-ftparchive — index generation
