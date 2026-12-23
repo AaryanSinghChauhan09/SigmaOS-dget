@@ -55,7 +55,7 @@ GPL-3.0-or-later, SigmaOS identity, no upstream references, fail-fast, secure de
 
 ## What's next
 
-- **Declared maturity:** `stable`
+- **Declared maturity:** `Stable`
 - **Next milestone:** debian-archive-keyring default keyring; remaining devscripts option parity
 - **Test evidence:** cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring signature verification); tests/build-deb.sh: dpkg-deb pack + --help + version override; clippy -D warnings clean; fmt clean
 - Declared next milestone: debian-archive-keyring default keyring; remaining devscripts option parity

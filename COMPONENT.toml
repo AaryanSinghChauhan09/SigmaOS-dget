@@ -17,6 +17,6 @@ provides = ["dget", "sigmaos-dget"]
 depends_on = []
 
 [maturity]
-status = "stable"
+status = "Stable"
 test_evidence = "cargo test: 18 unit + 3 CLI integration tests green (incl. real file:// download, Checksums-*/Files: verification, gpg + gpgv keyring signature verification); tests/build-deb.sh: dpkg-deb pack + --help + version override; clippy -D warnings clean; fmt clean"
 next_milestone = "debian-archive-keyring default keyring; remaining devscripts option parity"
